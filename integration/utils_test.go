@@ -9,9 +9,9 @@ import (
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/testhelper"
-	fp "github.com/greenplum-db/gpbackup/filepath"
-	"github.com/greenplum-db/gpbackup/testutils"
-	"github.com/greenplum-db/gpbackup/utils"
+	fp "github.com/greenplum-db/scbackup/filepath"
+	"github.com/greenplum-db/scbackup/testutils"
+	"github.com/greenplum-db/scbackup/utils"
 
 	"golang.org/x/sys/unix"
 

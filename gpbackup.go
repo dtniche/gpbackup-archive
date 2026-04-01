@@ -5,8 +5,8 @@ package main
 import (
 	"os"
 
-	. "github.com/greenplum-db/gpbackup/backup"
-	"github.com/greenplum-db/gpbackup/options"
+	. "github.com/greenplum-db/scbackup/backup"
+	"github.com/greenplum-db/scbackup/options"
 	"github.com/spf13/cobra"
 )
 

@@ -10,8 +10,8 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
-	"github.com/greenplum-db/gpbackup/restore"
-	"github.com/greenplum-db/gpbackup/testutils"
+	"github.com/greenplum-db/scbackup/restore"
+	"github.com/greenplum-db/scbackup/testutils"
 	"github.com/spf13/pflag"
 
 	. "github.com/onsi/ginkgo/v2"

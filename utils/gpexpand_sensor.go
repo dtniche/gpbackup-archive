@@ -31,6 +31,11 @@ type GpexpandSensor struct {
 type GpexpandFailureMessage string
 
 func CheckGpexpandRunning(errMsg GpexpandFailureMessage) {
+	// Skip gpexpand check in SeaboxSQL compatibility mode
+	// SeaboxSQL doesn't have the postgres maintenance database or gpexpand
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return
+	}
 	postgresConn := dbconn.NewDBConnFromEnvironment("postgres")
 	postgresConn.MustConnect(1)
 	defer postgresConn.Close()

@@ -5,10 +5,10 @@ import (
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/filepath"
-	"github.com/greenplum-db/gpbackup/history"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/filepath"
+	"github.com/greenplum-db/scbackup/history"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/utils"
 	"github.com/pkg/errors"
 	"github.com/spf13/pflag"
 )

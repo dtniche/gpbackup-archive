@@ -10,8 +10,8 @@ import (
 	"fmt"
 
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 )
 
 func PrintCreateFunctionStatement(metadataFile *utils.FileWithByteCount, objToc *toc.TOC, funcDef Function, funcMetadata ObjectMetadata) {

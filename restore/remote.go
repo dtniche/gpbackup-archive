@@ -9,7 +9,7 @@ import (
 	"github.com/greenplum-db/gp-common-go-libs/cluster"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
 	"github.com/greenplum-db/gp-common-go-libs/iohelper"
-	"github.com/greenplum-db/gpbackup/options"
+	"github.com/greenplum-db/scbackup/options"
 	"github.com/pkg/errors"
 )
 

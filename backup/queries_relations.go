@@ -8,14 +8,15 @@ package backup
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 	"github.com/pkg/errors"
 )
 
@@ -94,7 +95,9 @@ func ConvertRelationsOptionsToBackup(inRelations []options.Relation) []Relation 
  */
 func getUserTableRelations(connectionPool *dbconn.DBConn) []options.Relation {
 	childPartitionFilter := ""
-	if !MustGetFlagBool(options.LEAF_PARTITION_DATA) && connectionPool.Version.Before("7") {
+	// Skip child partition filter in SeaboxSQL compatibility mode or when using leaf partition data
+	// SeaboxSQL uses standard PostgreSQL partitioned tables, not GPDB-style pg_partition_rule
+	if !MustGetFlagBool(options.LEAF_PARTITION_DATA) && os.Getenv("SDB_COMPAT_MODE") != "seaboxsql" && connectionPool.Version.Before("7") {
 		// Filter out non-external child partitions in GPDB6 and earlier.
 		// In GPDB7+ we do not want to exclude child partitions, they function as separate tables.
 		childPartitionFilter = `
@@ -301,8 +304,10 @@ func GetAllSequences(connectionPool *dbconn.DBConn) []Sequence {
 }
 
 func GetSequenceDefinition(connectionPool *dbconn.DBConn, seqName string) SequenceDefinition {
+	isSeaboxSQL := os.Getenv("SDB_COMPAT_MODE") == "seaboxsql"
+
 	startValQuery := ""
-	if connectionPool.Version.AtLeast("6") {
+	if connectionPool.Version.AtLeast("6") || isSeaboxSQL {
 		startValQuery = "start_value AS startval,"
 	}
 
@@ -331,7 +336,7 @@ func GetSequenceDefinition(connectionPool *dbconn.DBConn, seqName string) Sequen
 		JOIN pg_sequence s ON s.seqrelid = '%s'::regclass::oid;`, seqName, seqName)
 
 	query := ""
-	if connectionPool.Version.Before("7") {
+	if connectionPool.Version.Before("7") && !isSeaboxSQL {
 		query = before7Query
 	} else {
 		query = atLeast7Query

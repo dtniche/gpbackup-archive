@@ -5,11 +5,11 @@ import (
 
 	"github.com/greenplum-db/gp-common-go-libs/cluster"
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
-	"github.com/greenplum-db/gpbackup/filepath"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/report"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/filepath"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/report"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 	"github.com/nightlyone/lockfile"
 	"github.com/spf13/pflag"
 )

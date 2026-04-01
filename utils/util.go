@@ -19,7 +19,7 @@ import (
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
 	"github.com/greenplum-db/gp-common-go-libs/operating"
-	"github.com/greenplum-db/gpbackup/filepath"
+	"github.com/greenplum-db/scbackup/filepath"
 	"github.com/pkg/errors"
 	"golang.org/x/sys/unix"
 )
@@ -226,6 +226,11 @@ func TerminateHangingCopySessions(fpInfo filepath.FilePathInfo, appName string, 
 }
 
 func ValidateGPDBVersionCompatibility(connectionPool *dbconn.DBConn) {
+	// Skip version check in SeaboxSQL compatibility mode
+	// SeaboxSQL may report different version numbers than standard GPDB
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return
+	}
 	if connectionPool.Version.Before(MINIMUM_GPDB5_VERSION) {
 		gplog.Fatal(errors.Errorf(`GPDB version %s is not supported. Please upgrade to GPDB %s or later.`, connectionPool.Version.VersionString, MINIMUM_GPDB5_VERSION), "")
 	}

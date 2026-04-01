@@ -7,6 +7,8 @@ package backup
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,8 +16,8 @@ import (
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/utils"
 	"github.com/jackc/pgconn"
 	"gopkg.in/cheggaaa/pb.v1"
 )
@@ -94,7 +96,25 @@ func CopyTableOut(connectionPool *dbconn.DBConn, table Table, destinationToWrite
 	if gplog.GetVerbosity() >= gplog.LOGVERBOSE {
 		workerInfo = fmt.Sprintf("Worker %d: ", connNum)
 	}
-	query := fmt.Sprintf("COPY %s%s TO %s WITH CSV DELIMITER '%s' ON SEGMENT IGNORE EXTERNAL PARTITIONS;", table.FQN(), columnNames, copyCommand, tableDelim)
+	// TODO: SeaboxSQL doesn't support COPY ... ON SEGMENT.
+	// Currently using COPY TO 'filepath' which:
+	// - Works correctly for data backup
+	// - Loses parallelism (single worker process)
+	// - No compression (files are plain CSV, not gzipped)
+	// - In SeaboxSQL mode, path already has -1 for coordinator (via GetTableBackupFilePathForCopyCommand)
+	var query string
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		// destinationToWrite already has -1 in path (coordinator), no placeholder replacement needed
+		// Just ensure parent directory exists for COPY TO command
+		dir := path.Dir(destinationToWrite)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return 0, fmt.Errorf("failed to create directory %s: %w", dir, err)
+		}
+		// Use COPY TO without PROGRAM - PostgreSQL can write directly to file
+		query = fmt.Sprintf("COPY %s%s TO '%s' WITH CSV DELIMITER '%s';", table.FQN(), columnNames, destinationToWrite, tableDelim)
+	} else {
+		query = fmt.Sprintf("COPY %s%s TO %s WITH CSV DELIMITER '%s' ON SEGMENT IGNORE EXTERNAL PARTITIONS;", table.FQN(), columnNames, copyCommand, tableDelim)
+	}
 	if connectionPool.Version.AtLeast("7") {
 		utils.LogProgress(`%sExecuting "%s" on coordinator`, workerInfo, query)
 	} else {

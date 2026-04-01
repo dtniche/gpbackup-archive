@@ -8,13 +8,14 @@ package backup
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 )
 
 /*
@@ -109,6 +110,7 @@ func (c Constraint) FQN() string {
 }
 
 func GetConstraints(connectionPool *dbconn.DBConn, includeTables ...Relation) []Constraint {
+	isSeaboxSQL := os.Getenv("SDB_COMPAT_MODE") == "seaboxsql"
 
 	// ConIsLocal should always return true from GetConstraints because we
 	// filter out constraints that are inherited using the INHERITS clause, or
@@ -117,12 +119,12 @@ func GetConstraints(connectionPool *dbconn.DBConn, includeTables ...Relation) []
 	// tables must propogate to children. For GPDB versions 5 or lower, this
 	// field will default to false.
 	conIsLocal := ""
-	if connectionPool.Version.AtLeast("6") {
+	if connectionPool.Version.AtLeast("6") || isSeaboxSQL {
 		conIsLocal = `con.conislocal,`
 	}
 	// This query is adapted from the queries underlying \d in psql.
 	tableQuery := ""
-	if connectionPool.Version.Before("6") {
+	if connectionPool.Version.Before("6") && !isSeaboxSQL {
 		tableQuery = fmt.Sprintf(`
 		SELECT con.oid,
 			quote_ident(n.nspname) AS schema,
@@ -147,7 +149,7 @@ func GetConstraints(connectionPool *dbconn.DBConn, includeTables ...Relation) []
 			AND conrelid NOT IN (SELECT parchildrelid FROM pg_partition_rule)
 			AND (conrelid, conname) NOT IN (SELECT i.inhrelid, con.conname FROM pg_inherits i JOIN pg_constraint con ON i.inhrelid = con.conrelid JOIN pg_constraint p ON i.inhparent = p.conrelid WHERE con.conname = p.conname)
 		GROUP BY con.oid, conname, contype, c.relname, n.nspname, %s pt.parrelid`, conIsLocal, "%s", ExtensionFilterClause("c"), conIsLocal)
-	} else if connectionPool.Version.Is("6") {
+	} else if connectionPool.Version.Is("6") && !isSeaboxSQL {
 		tableQuery = fmt.Sprintf(`
 		SELECT con.oid,
 			quote_ident(n.nspname) AS schema,

@@ -8,13 +8,14 @@ package backup
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 )
 
 type Function struct {
@@ -69,8 +70,10 @@ func (f Function) FQN() string {
 }
 
 func GetFunctions(connectionPool *dbconn.DBConn) []Function {
+	isSeaboxSQL := os.Getenv("SDB_COMPAT_MODE") == "seaboxsql"
+
 	excludeImplicitFunctionsClause := ""
-	if connectionPool.Version.AtLeast("6") {
+	if connectionPool.Version.AtLeast("6") || isSeaboxSQL {
 		// This excludes implicitly created functions. Currently this is only range type functions
 		excludeImplicitFunctionsClause = `
 	AND NOT EXISTS (
@@ -80,7 +83,7 @@ func GetFunctions(connectionPool *dbconn.DBConn) []Function {
 	}
 
 	locationAtts := ""
-	if connectionPool.Version.Before("6") {
+	if connectionPool.Version.Before("6") && !isSeaboxSQL {
 		locationAtts = "'a' AS proexeclocation,"
 	} else if connectionPool.Version.Is("6") {
 		locationAtts = "proiswindow,proexeclocation,proleakproof,"
@@ -160,7 +163,7 @@ func GetFunctions(connectionPool *dbconn.DBConn) []Function {
 		excludeImplicitFunctionsClause)
 
 	query := ""
-	if connectionPool.Version.Before("7") {
+	if connectionPool.Version.Before("7") && !isSeaboxSQL {
 		query = before7Query
 	} else {
 		query = atLeast7Query
@@ -179,15 +182,16 @@ func GetFunctions(connectionPool *dbconn.DBConn) []Function {
 	// arguments, or NULL result type. This can happen if the query
 	// above is run and a concurrent function drop happens just
 	// before the pg_get_function_* functions execute.
+	isAtLeast7 := connectionPool.Version.AtLeast("7") || isSeaboxSQL
 	verifiedResults := make([]Function, 0)
 	for _, result := range results {
-		if connectionPool.Version.AtLeast("7") && result.Kind == "w" {
+		if isAtLeast7 && result.Kind == "w" {
 			result.IsWindow = true
 		}
 
 		if result.Arguments.Valid && result.IdentArgs.Valid && result.ResultType.Valid {
 			verifiedResults = append(verifiedResults, result)
-		} else if connectionPool.Version.AtLeast("7") && result.Kind == "p" && !result.ResultType.Valid { // GPDB7+ stored procedure
+		} else if isAtLeast7 && result.Kind == "p" && !result.ResultType.Valid { // GPDB7+ stored procedure
 			verifiedResults = append(verifiedResults, result)
 		} else {
 			gplog.Warn("Function '%s.%s' not backed up, most likely dropped after gpbackup had begun.", result.Schema, result.Name)

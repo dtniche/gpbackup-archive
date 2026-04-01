@@ -7,11 +7,12 @@ package backup
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 )
 
 type SessionGUCs struct {
@@ -108,6 +109,10 @@ func GetDatabaseInfo(connectionPool *dbconn.DBConn) Database {
 }
 
 func GetDatabaseGUCs(connectionPool *dbconn.DBConn) []string {
+	// SeaboxSQL doesn't have datconfig or pg_db_role_setting
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return []string{}
+	}
 	//We do not want to quote list type config settings such as search_path and DateStyle
 	query := `
 	SELECT CASE
@@ -158,6 +163,11 @@ func (rq ResourceQueue) FQN() string {
 }
 
 func GetResourceQueues(connectionPool *dbconn.DBConn) []ResourceQueue {
+	// In SeaboxSQL compatibility mode, skip resource queues (GPDB-specific feature)
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		gplog.Verbose("Skipping resource queues in SeaboxSQL compatibility mode")
+		return []ResourceQueue{}
+	}
 	/*
 	 * maxcost and mincost are represented as real types in the database, but we round to two decimals
 	 * and cast them as text for more consistent formatting. pg_dumpall does this as well.
@@ -356,13 +366,19 @@ func (r Role) FQN() string {
  * in the timestamp.
  */
 func GetRoles(connectionPool *dbconn.DBConn) []Role {
+	isSeaboxSQL := os.Getenv("SDB_COMPAT_MODE") == "seaboxsql"
+
 	replicationQuery := ""
-	readExtHdfs := "rolcreaterexthdfs,"
-	writeExtHdfs := "rolcreatewexthdfs,"
 	if connectionPool.Version.AtLeast("6") {
 		replicationQuery = "rolreplication,"
-		readExtHdfs = ""
-		writeExtHdfs = ""
+	}
+
+	// In SeaboxSQL compatibility mode, skip resqueue/resgroup references (GPDB-specific)
+	resqueueSelect := `(SELECT quote_ident(rsqname) FROM pg_resqueue WHERE pg_resqueue.oid = rolresqueue)`
+	resgroupSelect := `(SELECT quote_ident(rsgname) FROM pg_resgroup WHERE pg_resgroup.oid = rolresgroup)`
+	if isSeaboxSQL {
+		resqueueSelect = "''"
+		resgroupSelect = "''"
 	}
 
 	var whereClause string
@@ -387,14 +403,26 @@ func GetRoles(connectionPool *dbconn.DBConn) []Role {
 			THEN timezone('UTC', rolvaliduntil)::text
 			ELSE coalesce(timezone('UTC', rolvaliduntil)::text || '-00', '')
 		END AS validuntil,
-		(SELECT quote_ident(rsqname) FROM pg_resqueue WHERE pg_resqueue.oid = rolresqueue) AS resqueue,
-		(SELECT quote_ident(rsgname) FROM pg_resgroup WHERE pg_resgroup.oid = rolresgroup) AS resgroup,
+		%s AS resqueue,
+		%s AS resgroup
+	FROM pg_authid`, replicationQuery, resqueueSelect, resgroupSelect)
+
+	// Add GPDB-specific columns if not SeaboxSQL
+	if !isSeaboxSQL {
+		gpfdCols := ""
+		if connectionPool.Version.AtLeast("6") {
+			gpfdCols = `rolcreaterextgpfd,
+		rolcreatewextgpfd`
+		} else {
+			gpfdCols = `rolcreaterextgpfd,
+		rolcreatewextgpfd,
+		rolcreaterexthdfs,
+		rolcreatewexthdfs`
+		}
+		query += fmt.Sprintf(`,
 		rolcreaterexthttp,
-		%s
-		%s
-		rolcreaterextgpfd,
-		rolcreatewextgpfd
-	FROM pg_authid`, replicationQuery, readExtHdfs, writeExtHdfs)
+		%s`, gpfdCols)
+	}
 
 	query += whereClause
 

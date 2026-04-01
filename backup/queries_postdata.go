@@ -8,12 +8,13 @@ package backup
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 )
 
 /*
@@ -82,8 +83,10 @@ func (i IndexDefinition) FQN() string {
  * e.g. comments on implicitly created indexes
  */
 func GetIndexes(connectionPool *dbconn.DBConn) []IndexDefinition {
+	isSeaboxSQL := os.Getenv("SDB_COMPAT_MODE") == "seaboxsql"
+
 	implicitIndexStr := ""
-	if connectionPool.Version.Before("6") {
+	if connectionPool.Version.Before("6") && !isSeaboxSQL {
 		indexOidList := ConstructImplicitIndexOidList(connectionPool)
 
 		if indexOidList != "" {
@@ -174,9 +177,9 @@ func GetIndexes(connectionPool *dbconn.DBConn) []IndexDefinition {
 		relationAndSchemaFilterClause(), FIRST_NORMAL_OBJECT_ID, ExtensionFilterClause("c"))
 
 	query := ""
-	if connectionPool.Version.Before("6") {
+	if connectionPool.Version.Before("6") && !isSeaboxSQL {
 		query = before6Query
-	} else if connectionPool.Version.Is("6") {
+	} else if connectionPool.Version.Is("6") && !isSeaboxSQL {
 		query = version6Query
 	} else {
 		query = atLeast7Query
@@ -435,8 +438,10 @@ func (t TriggerDefinition) FQN() string {
 }
 
 func GetTriggers(connectionPool *dbconn.DBConn) []TriggerDefinition {
+	isSeaboxSQL := os.Getenv("SDB_COMPAT_MODE") == "seaboxsql"
+
 	constraintClause := "NOT tgisinternal"
-	if connectionPool.Version.Before("6") {
+	if connectionPool.Version.Before("6") && !isSeaboxSQL {
 		constraintClause = "tgisconstraint = 'f'"
 	}
 	query := fmt.Sprintf(`

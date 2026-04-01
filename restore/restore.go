@@ -13,12 +13,12 @@ import (
 	"github.com/greenplum-db/gp-common-go-libs/cluster"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
 	"github.com/greenplum-db/gp-common-go-libs/operating"
-	"github.com/greenplum-db/gpbackup/filepath"
-	"github.com/greenplum-db/gpbackup/history"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/report"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/filepath"
+	"github.com/greenplum-db/scbackup/history"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/report"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
@@ -57,7 +57,12 @@ func DoSetup() {
 	utils.CheckGpexpandRunning(utils.RestorePreventedByGpexpandMessage)
 	restoreStartTime = history.CurrentTimestamp()
 
-	CreateConnectionPool("postgres")
+	// In SeaboxSQL, there is no "postgres" database, use "seaboxsql" instead
+	maintDB := "postgres"
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		maintDB = "seaboxsql"
+	}
+	CreateConnectionPool(maintDB)
 	segConfig := cluster.MustGetSegmentConfiguration(connectionPool)
 	globalCluster = cluster.NewCluster(segConfig)
 

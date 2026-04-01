@@ -9,7 +9,7 @@ import (
 	"github.com/greenplum-db/gp-common-go-libs/operating"
 	"github.com/greenplum-db/gp-common-go-libs/testhelper"
 
-	. "github.com/greenplum-db/gpbackup/filepath"
+	. "github.com/greenplum-db/scbackup/filepath"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )

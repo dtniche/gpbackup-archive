@@ -6,9 +6,11 @@ package backup
  */
 
 import (
+	"os"
+
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/toc"
+	"github.com/greenplum-db/scbackup/toc"
 )
 
 func GetExternalTableDefinitions(connectionPool *dbconn.DBConn) map[uint32]ExternalTableDefinition {
@@ -169,9 +171,9 @@ func (pi PartitionInfo) GetMetadataEntry() (string, toc.MetadataEntry) {
 }
 
 func GetExternalPartitionInfo(connectionPool *dbconn.DBConn) ([]PartitionInfo, map[uint32]PartitionInfo) {
-	// For GPDB 7+, external partitions will have their own ATTACH PARTITION DDL command
+	// For GPDB 7+ and SeaboxSQL, external partitions will have their own ATTACH PARTITION DDL command
 	// instead of a complicated EXCHANGE PARTITION command.
-	if connectionPool.Version.AtLeast("7") {
+	if connectionPool.Version.AtLeast("7") || os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
 		return []PartitionInfo{}, make(map[uint32]PartitionInfo, 0)
 	}
 

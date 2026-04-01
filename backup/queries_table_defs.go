@@ -8,13 +8,14 @@ package backup
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/toc"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/toc"
 )
 
 type Table struct {
@@ -187,7 +188,10 @@ func GetPartitionTableMap(connectionPool *dbconn.DBConn) map[uint32]PartitionLev
 		WHERE c.relispartition = true OR c.relkind = 'p'`
 
 	query := ""
-	if connectionPool.Version.Before("7") {
+	// In SeaboxSQL compatibility mode, use the GPDB 7+ query which uses pg_partitioned_table
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		query = atLeast7Query
+	} else if connectionPool.Version.Before("7") {
 		query = before7Query
 	} else {
 		query = atLeast7Query
@@ -370,7 +374,10 @@ func GetColumnDefinitions(connectionPool *dbconn.DBConn) map[uint32][]ColumnDefi
 	ORDER BY a.attrelid, a.attnum`, relationAndSchemaFilterClause())
 
 	query := ``
-	if connectionPool.Version.Before("6") {
+	// In SeaboxSQL compatibility mode, use the GPDB 7+ query which doesn't reference pg_partition_rule
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		query = atLeast7Query
+	} else if connectionPool.Version.Before("6") {
 		query = before6Query
 	} else if connectionPool.Version.Is("6") {
 		query = version6Query
@@ -398,6 +405,12 @@ type DistPolicy struct {
 }
 
 func GetDistributionPolicies(connectionPool *dbconn.DBConn, relations interface{}) map[uint32]DistPolicy {
+	// In SeaboxSQL compatibility mode, return empty map
+	// SeaboxSQL is PostgreSQL-based and doesn't use GPDB-style distribution policies
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		gplog.Verbose("Skipping distribution policies in SeaboxSQL compatibility mode")
+		return make(map[uint32]DistPolicy)
+	}
 	gplog.Verbose("Getting distribution policies")
 
 	tbloids := "{"
@@ -514,6 +527,12 @@ func GetTableReplicaIdentity(connectionPool *dbconn.DBConn) map[uint32]string {
 }
 
 func GetPartitionDetails(connectionPool *dbconn.DBConn) (map[uint32]string, map[uint32]string) {
+	// In SeaboxSQL compatibility mode, return empty maps
+	// SeaboxSQL uses standard PostgreSQL partitioned tables which don't need special handling
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		gplog.Verbose("Skipping partition details in SeaboxSQL compatibility mode")
+		return make(map[uint32]string), make(map[uint32]string)
+	}
 	if connectionPool.Version.AtLeast("7") {
 		// GPDB7 reworked partition tables significantly, to match
 		// how upstream handles them.  These separate details are no
@@ -563,6 +582,10 @@ type AlteredPartitionRelation struct {
  * them.
  */
 func GetPartitionAlteredSchema(connectionPool *dbconn.DBConn) map[uint32][]AlteredPartitionRelation {
+	// In SeaboxSQL compatibility mode, return empty map
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return make(map[uint32][]AlteredPartitionRelation)
+	}
 	if connectionPool.Version.AtLeast("7") {
 		return make(map[uint32][]AlteredPartitionRelation)
 	}

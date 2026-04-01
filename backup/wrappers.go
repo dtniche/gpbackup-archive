@@ -9,11 +9,11 @@ import (
 	"github.com/greenplum-db/gp-common-go-libs/cluster"
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
-	"github.com/greenplum-db/gpbackup/history"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/report"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/history"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/report"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 	"github.com/nightlyone/lockfile"
 	"github.com/pkg/errors"
 )
@@ -465,6 +465,10 @@ func backupSessionGUC(metadataFile *utils.FileWithByteCount) {
  */
 
 func backupTablespaces(metadataFile *utils.FileWithByteCount) {
+	// Skip in SeaboxSQL compatibility mode - no pg_filespace
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return
+	}
 	gplog.Verbose("Writing CREATE TABLESPACE statements to metadata file")
 	tablespaces := GetTablespaces(connectionPool)
 	objectCounts["Tablespaces"] = len(tablespaces)
@@ -488,6 +492,10 @@ func backupDatabaseGUCs(metadataFile *utils.FileWithByteCount) {
 }
 
 func backupResourceQueues(metadataFile *utils.FileWithByteCount) {
+	// Skip in SeaboxSQL compatibility mode - no resource queues
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return
+	}
 	gplog.Verbose("Writing CREATE RESOURCE QUEUE statements to metadata file")
 	resQueues := GetResourceQueues(connectionPool)
 	objectCounts["Resource Queues"] = len(resQueues)
@@ -496,6 +504,10 @@ func backupResourceQueues(metadataFile *utils.FileWithByteCount) {
 }
 
 func backupResourceGroups(metadataFile *utils.FileWithByteCount) {
+	// Skip in SeaboxSQL compatibility mode - no resource groups (GPDB-specific)
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return
+	}
 	gplog.Verbose("Writing CREATE RESOURCE GROUP statements to metadata file")
 	if connectionPool.Version.Before("7") {
 		resGroups := GetResourceGroups[ResourceGroupBefore7](connectionPool)

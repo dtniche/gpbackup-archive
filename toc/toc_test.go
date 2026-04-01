@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/greenplum-db/gpbackup/testutils"
-	"github.com/greenplum-db/gpbackup/toc"
+	"github.com/greenplum-db/scbackup/testutils"
+	"github.com/greenplum-db/scbackup/toc"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"

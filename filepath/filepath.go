@@ -124,6 +124,16 @@ func (backupFPInfo *FilePathInfo) GetTableBackupFilePathForCopyCommand(tableOid 
 	}
 
 	backupFilePath += extension
+
+	// SeaboxSQL single-node mode: use coordinator directory (-1) for consistency with metadata
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && backupFPInfo.IsUserSpecifiedBackupDir() {
+		// Use GetDirForContent(-1) to get coordinator directory, which includes -1 prefix
+		coordinatorDir := backupFPInfo.GetDirForContent(-1)
+		// Replace <SEGID> with -1 for coordinator
+		backupFilePath = strings.Replace(backupFilePath, "<SEGID>", "-1", 1)
+		return path.Join(coordinatorDir, backupFilePath)
+	}
+
 	baseDir := backupFPInfo.BaseDataDir
 	if backupFPInfo.IsUserSpecifiedBackupDir() {
 		baseDir = backupFPInfo.UserSpecifiedBackupDir
@@ -278,6 +288,10 @@ func GetTimestampFromBackupDirectory(backupDir string) (string, error) {
 }
 
 func GetSegPrefix(connectionPool *dbconn.DBConn) string {
+	// Skip in SeaboxSQL compatibility mode - no pg_filespace_entry or gp_segment_configuration
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return ""
+	}
 	query := ""
 	if connectionPool.Version.Before("6") {
 		query = "SELECT fselocation FROM pg_filespace_entry WHERE fsedbid = 1;"

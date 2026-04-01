@@ -2,6 +2,7 @@ package restore
 
 import (
 	"fmt"
+	"os"
 	path "path/filepath"
 	"strconv"
 	"strings"
@@ -10,12 +11,12 @@ import (
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
 	"github.com/greenplum-db/gp-common-go-libs/iohelper"
 	"github.com/greenplum-db/gp-common-go-libs/operating"
-	"github.com/greenplum-db/gpbackup/filepath"
-	"github.com/greenplum-db/gpbackup/history"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/report"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/filepath"
+	"github.com/greenplum-db/scbackup/history"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/report"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 )
 
 /*
@@ -79,10 +80,18 @@ func CreateConnectionPool(unquotedDBName string) {
 func InitializeConnectionPool(backupTimestamp string, restoreTimestamp string, unquotedDBName string) {
 	CreateConnectionPool(unquotedDBName)
 	resizeRestore := MustGetFlagBool(options.RESIZE_CLUSTER)
+	isSeaboxSQL := os.Getenv("SDB_COMPAT_MODE") == "seaboxsql"
+
 	setupQuery := fmt.Sprintf("SET application_name TO 'gprestore_%s_%s';", backupTimestamp, restoreTimestamp)
 	setupQuery += `
 SET search_path TO pg_catalog;
-SET gp_default_storage_options='';
+`
+	// gp_default_storage_options is GPDB-specific, skip in SeaboxSQL mode
+	if !isSeaboxSQL {
+		setupQuery += `SET gp_default_storage_options='';
+`
+	}
+	setupQuery += `
 SET statement_timeout = 0;
 SET check_function_bodies = false;
 SET client_min_messages = error;
@@ -90,12 +99,15 @@ SET standard_conforming_strings = on;
 SET default_with_oids = off;
 `
 
-	setupQuery += "SET gp_ignore_error_table = on;\n"
-	if connectionPool.Version.Before("6") {
+	// gp_ignore_error_table is GPDB-specific
+	if !isSeaboxSQL {
+		setupQuery += "SET gp_ignore_error_table = on;\n"
+	}
+	if connectionPool.Version.Before("6") && !isSeaboxSQL {
 		setupQuery += "SET allow_system_table_mods = 'DML';\n"
 	}
 
-	if connectionPool.Version.AtLeast("6") {
+	if connectionPool.Version.AtLeast("6") && !isSeaboxSQL {
 		setupQuery += "SET allow_system_table_mods = true;\n"
 		setupQuery += "SET lock_timeout = 0;\n"
 		setupQuery += "SET default_transaction_read_only = off;\n"
@@ -118,7 +130,7 @@ SET default_with_oids = off;
 	// If we're restoring to a different-sized cluster, disable the
 	// distribution key check because the data won't necessarily
 	// match initially and will be redistributed after the restore.
-	if resizeRestore {
+	if resizeRestore && !isSeaboxSQL {
 		setupQuery += "SET gp_enable_segment_copy_checking TO off;\n"
 	}
 
@@ -126,12 +138,15 @@ SET default_with_oids = off;
 
 	// Always disable gp_autostats_mode to prevent automatic ANALYZE
 	// during COPY FROM SEGMENT. ANALYZE should be run separately.
-	setupQuery += "SET gp_autostats_mode = 'none';\n"
+	// This is GPDB-specific
+	if !isSeaboxSQL {
+		setupQuery += "SET gp_autostats_mode = 'none';\n"
+	}
 
 	// GPDB7 removed support for QuickLZ.  To support creating tables
 	// from backups done with QuickLZ, a GUC was added to allow silent
 	// fallback to zstd
-	if connectionPool.Version.AtLeast("7") {
+	if connectionPool.Version.AtLeast("7") && !isSeaboxSQL {
 		setupQuery += "SET gp_quicklz_fallback = on;\n"
 	}
 
@@ -141,6 +156,10 @@ SET default_with_oids = off;
 }
 
 func SetMaxCsvLineLengthQuery(connectionPool *dbconn.DBConn) string {
+	// gp_max_csv_line_length is GPDB-specific, not available in PostgreSQL/SeaboxSQL
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return ""
+	}
 	if connectionPool.Version.AtLeast("6") {
 		return ""
 	}

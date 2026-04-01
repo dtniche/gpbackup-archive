@@ -15,12 +15,12 @@ import (
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
 	"github.com/greenplum-db/gp-common-go-libs/operating"
-	"github.com/greenplum-db/gpbackup/filepath"
-	"github.com/greenplum-db/gpbackup/history"
-	"github.com/greenplum-db/gpbackup/options"
-	"github.com/greenplum-db/gpbackup/report"
-	"github.com/greenplum-db/gpbackup/toc"
-	"github.com/greenplum-db/gpbackup/utils"
+	"github.com/greenplum-db/scbackup/filepath"
+	"github.com/greenplum-db/scbackup/history"
+	"github.com/greenplum-db/scbackup/options"
+	"github.com/greenplum-db/scbackup/report"
+	"github.com/greenplum-db/scbackup/toc"
+	"github.com/greenplum-db/scbackup/utils"
 	"github.com/spf13/cobra"
 )
 
@@ -539,10 +539,12 @@ func cancelBlockedQueries(timestamp string) {
 	// Query for all blocked queries
 	pids := make([]int64, 0)
 	var findBlockedQuery string
-	if conn.Version.Before("6") {
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		// SeaboxSQL uses pid like modern PostgreSQL
+		findBlockedQuery = fmt.Sprintf("SELECT pid from pg_stat_activity WHERE application_name='gpbackup_%s' AND wait_event_type='Lock';", timestamp)
+	} else if conn.Version.Before("6") {
 		findBlockedQuery = fmt.Sprintf("SELECT procpid from pg_stat_activity WHERE application_name='gpbackup_%s' AND waiting='t' AND waiting_reason='lock';", timestamp)
-	}
-	if conn.Version.Is("6") {
+	} else if conn.Version.Is("6") {
 		findBlockedQuery = fmt.Sprintf("SELECT pid from pg_stat_activity WHERE application_name='gpbackup_%s' AND waiting='t' AND waiting_reason='lock';", timestamp)
 	} else if conn.Version.AtLeast("7") {
 		findBlockedQuery = fmt.Sprintf("SELECT pid from pg_stat_activity WHERE application_name='gpbackup_%s' AND wait_event_type='Lock';", timestamp)
