@@ -2,6 +2,7 @@ package restore
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -39,6 +40,10 @@ func VerifyBackupDirectoriesExistOnAllHosts() {
 }
 
 func VerifyBackupFileCountOnSegments() {
+	// SeaboxSQL single-node mode: skip verification as all files are on coordinator only
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		return
+	}
 	// In the current backup directory format, all content IDs are intermingled in one directory, so we need to get a list of which contents
 	// correspond to the content ID we're going to check in order to provide a useful count to the user in the case of an error.
 	origSize, destSize, isResizeRestore, _ := GetResizeClusterInfo()

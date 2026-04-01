@@ -6,6 +6,7 @@ package restore
 
 import (
 	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
 
@@ -48,7 +49,13 @@ func CopyTableIn(connectionPool *dbconn.DBConn, tableName string, tableAttribute
 		copyCommand = fmt.Sprintf("PROGRAM '%s %s | %s'", readFromDestinationCommand, destinationToRead, customPipeThroughCommand)
 	}
 
-	query := fmt.Sprintf("COPY %s%s FROM %s WITH CSV DELIMITER '%s' ON SEGMENT;", tableName, tableAttributes, copyCommand, tableDelim)
+	var query string
+	// SeaboxSQL compatibility: Use simple COPY FROM 'filepath' without ON SEGMENT or PROGRAM
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		query = fmt.Sprintf("COPY %s%s FROM '%s' WITH CSV DELIMITER '%s';", tableName, tableAttributes, destinationToRead, tableDelim)
+	} else {
+		query = fmt.Sprintf("COPY %s%s FROM %s WITH CSV DELIMITER '%s' ON SEGMENT;", tableName, tableAttributes, copyCommand, tableDelim)
+	}
 
 	if connectionPool.Version.AtLeast("7") {
 		utils.LogProgress(`Executing "%s" on coordinator`, query)
