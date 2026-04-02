@@ -22,6 +22,21 @@ import (
 const RequiredPluginVersion = "0.3.0"
 const SecretKeyFile = ".encrypt"
 
+// getCmdPrefix returns the command prefix for sourcing environment scripts.
+// In SDB_COMPAT_MODE (SeaboxSQL), source $SDHOME/seaboxmpp_path.sh for remote execution.
+// In GPDB mode, source $GPHOME/greenplum_path.sh.
+func getCmdPrefix() string {
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		sdHome := operating.System.Getenv("SDHOME")
+		if sdHome == "" {
+			sdHome = "/home/dn/seaboxmpp"
+		}
+		return fmt.Sprintf("source %s/seaboxmpp_path.sh && ", sdHome)
+	}
+	gpHome := operating.System.Getenv("GPHOME")
+	return fmt.Sprintf("source %s/greenplum_path.sh && ", gpHome)
+}
+
 type PluginConfig struct {
 	ExecutablePath      string            `yaml:"executablepath"`
 	ConfigPath          string            `yaml:"-"`
@@ -103,8 +118,14 @@ func (plugin *PluginConfig) CheckPluginExistsOnAllHosts(c *cluster.Cluster) stri
 }
 
 func (plugin *PluginConfig) checkPluginAPIVersion(c *cluster.Cluster) {
-	command := fmt.Sprintf("source %s/greenplum_path.sh && %s plugin_api_version",
-		operating.System.Getenv("GPHOME"), plugin.ExecutablePath)
+	var command string
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		command = fmt.Sprintf("%s%s plugin_api_version",
+			getCmdPrefix(), plugin.ExecutablePath)
+	} else {
+		command = fmt.Sprintf("%s%s plugin_api_version",
+			getCmdPrefix(), plugin.ExecutablePath)
+	}
 	remoteOutput := c.GenerateAndExecuteCommand(
 		"Checking plugin api version on all hosts",
 		cluster.ON_HOSTS&cluster.INCLUDE_COORDINATOR,
@@ -159,8 +180,18 @@ func (plugin *PluginConfig) checkPluginAPIVersion(c *cluster.Cluster) {
 }
 
 func (plugin *PluginConfig) getPluginNativeVersion(c *cluster.Cluster) string {
-	command := fmt.Sprintf("source %s/greenplum_path.sh && %s --version",
-		operating.System.Getenv("GPHOME"), plugin.ExecutablePath)
+	// Use plugin_api_version command instead of --version flag for scbackup plugins
+	// In SDB_COMPAT_MODE, plugin_api_version returns just "x.y.z" (semver format)
+	// In non-SDB_COMPAT_MODE, --version returns "plugin_name version x.y.z"
+	var command string
+	usePluginApiVersion := os.Getenv("SDB_COMPAT_MODE") == "seaboxsql"
+	if usePluginApiVersion {
+		command = fmt.Sprintf("%s%s plugin_api_version",
+			getCmdPrefix(), plugin.ExecutablePath)
+	} else {
+		command = fmt.Sprintf("%s%s --version",
+			getCmdPrefix(), plugin.ExecutablePath)
+	}
 	remoteOutput := c.GenerateAndExecuteCommand(
 		"Checking plugin version on all hosts",
 		cluster.ON_HOSTS|cluster.INCLUDE_COORDINATOR,
@@ -192,18 +223,33 @@ func (plugin *PluginConfig) getPluginNativeVersion(c *cluster.Cluster) string {
 			}
 		}
 
-		parts = strings.Split(tempPluginVersion, " ")
-		if len(parts) < 3 {
-			numIncorrect++
-			badPluginVersion = tempPluginVersion
+		if usePluginApiVersion {
+			// plugin_api_version returns just "x.y.z" (semver format)
+			_, err := semver.Make(tempPluginVersion)
+			if err != nil {
+				numIncorrect++
+				badPluginVersion = tempPluginVersion
+			} else {
+				pluginVersion = tempPluginVersion
+			}
 		} else {
-			pluginVersion = tempPluginVersion
+			// --version returns "plugin_name version x.y.z"
+			parts = strings.Split(tempPluginVersion, " ")
+			if len(parts) < 3 {
+				numIncorrect++
+				badPluginVersion = tempPluginVersion
+			} else {
+				pluginVersion = tempPluginVersion
+			}
 		}
 		index++
 	}
 	if numIncorrect > 0 || pluginVersion == "" {
 		cluster.LogFatalClusterError(fmt.Sprintf("Plugin --version response '%s' incorrect", badPluginVersion),
 			cluster.ON_HOSTS&cluster.INCLUDE_COORDINATOR, numIncorrect)
+	}
+	if usePluginApiVersion {
+		return pluginVersion
 	}
 	return parts[2]
 }
@@ -284,8 +330,8 @@ func (plugin *PluginConfig) buildHookString(command string,
 	}
 
 	backupDir := fpInfo.GetDirForContent(contentID)
-	return fmt.Sprintf("source %s/greenplum_path.sh && %s %s %s %s %s %s",
-		operating.System.Getenv("GPHOME"), plugin.ExecutablePath, command,
+	return fmt.Sprintf("%s%s %s %s %s %s %s",
+		getCmdPrefix(), plugin.ExecutablePath, command,
 		plugin.ConfigPath, backupDir, scope, contentIDStr)
 }
 
@@ -426,8 +472,8 @@ func (plugin *PluginConfig) BackupSegmentTOCs(c *cluster.Cluster, fpInfo filepat
 	remoteOutput = c.GenerateAndExecuteCommand("Processing segment TOC files with plugin", cluster.ON_SEGMENTS,
 		func(contentID int) string {
 			tocFile := fpInfo.GetSegmentTOCFilePath(contentID)
-			return fmt.Sprintf("source %s/greenplum_path.sh && %s backup_file %s %s && "+
-				"chmod 0755 %s", operating.System.Getenv("GPHOME"), plugin.ExecutablePath, plugin.ConfigPath, tocFile, tocFile)
+			return fmt.Sprintf("%s%s backup_file %s %s && "+
+				"chmod 0755 %s", getCmdPrefix(), plugin.ExecutablePath, plugin.ConfigPath, tocFile, tocFile)
 		})
 	c.CheckClusterError(remoteOutput, "Unable to process segment TOC files using plugin", func(contentID int) string {
 		return "See gpAdminLog for gpbackup_helper on segment host for details: Error occurred with plugin"
@@ -445,9 +491,8 @@ func (plugin *PluginConfig) RestoreSegmentTOCs(c *cluster.Cluster, fpInfo filepa
 			tocFile := fpInfo.GetSegmentTOCFilePath(contentID)
 			// Restore the filename with the origin content to the directory with the destination content
 			tocFile = strings.ReplaceAll(tocFile, fmt.Sprintf("gpbackup_%d", contentID), fmt.Sprintf("gpbackup_%d", origContent))
-			command = fmt.Sprintf("mkdir -p %s && source %s/greenplum_path.sh && %s restore_file %s %s",
-				fpInfo.GetDirForContent(contentID), operating.System.Getenv("GPHOME"),
-				plugin.ExecutablePath, plugin.ConfigPath, tocFile)
+			command = fmt.Sprintf("mkdir -p %s && %s%s restore_file %s %s",
+				fpInfo.GetDirForContent(contentID), getCmdPrefix(), plugin.ExecutablePath, plugin.ConfigPath, tocFile)
 			return command
 		})
 		gplog.Debug("%s", command)
@@ -463,10 +508,25 @@ func (plugin *PluginConfig) UsesEncryption() bool {
 }
 
 func (plugin *PluginConfig) GetPluginName(c *cluster.Cluster) (pluginName string, err error) {
-	pluginCall := fmt.Sprintf("%s --version", plugin.ExecutablePath)
+	var pluginCall string
+	var usePluginApiVersion bool
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		pluginCall = fmt.Sprintf("%s plugin_api_version", plugin.ExecutablePath)
+		usePluginApiVersion = true
+	} else {
+		pluginCall = fmt.Sprintf("%s --version", plugin.ExecutablePath)
+		usePluginApiVersion = false
+	}
 	output, err := c.ExecuteLocalCommand(pluginCall)
 	if err != nil {
 		return "", fmt.Errorf("ERROR: Failed to get plugin name. Failed with error: %s", err.Error())
+	}
+
+	if usePluginApiVersion {
+		// plugin_api_version returns just "x.y.z", use executable name as plugin name
+		// Extract base name from executable path
+		parts := strings.Split(plugin.ExecutablePath, "/")
+		return parts[len(parts)-1], nil
 	}
 
 	// expects the output to be in "[plugin_name] version [git_version]"

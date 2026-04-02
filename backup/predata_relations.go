@@ -8,6 +8,7 @@ package backup
 import (
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 
@@ -160,6 +161,25 @@ func PrintRegularTableCreateStatement(metadataFile *utils.FileWithByteCount, obj
 		tableModifier = "FOREIGN "
 	}
 
+	// Handle PostgreSQL 11+ declarative partitioning (PARTITION OF syntax)
+	// When AttachPartitionInfo is populated, this is a child partition
+	// that should be created with PARTITION OF syntax, not full column definitions
+	if table.AttachPartitionInfo != (AttachPartitionInfo{}) {
+		// Child partition: CREATE TABLE child PARTITION OF parent FOR VALUES ...
+		metadataFile.MustPrintf("\n\nCREATE %sTABLE %s PARTITION OF %s %s;\n",
+			tableModifier,
+			table.FQN(),
+			table.AttachPartitionInfo.Parent,
+			table.AttachPartitionInfo.Expr)
+		// Skip column definitions, ALTER COLUMN statements, and other options for PARTITION OF tables
+		if objToc != nil {
+			section, entry := table.GetMetadataEntry()
+			tier := globalTierMap[table.GetUniqueID()]
+			objToc.AddMetadataEntry(section, entry, start, metadataFile.ByteCount, tier)
+		}
+		return
+	}
+
 	metadataFile.MustPrintf("\n\nCREATE %sTABLE %s %s(\n", tableModifier, table.FQN(), typeStr)
 
 	printColumnDefinitions(metadataFile, table.ColumnDefs, table.TableType)
@@ -167,7 +187,7 @@ func PrintRegularTableCreateStatement(metadataFile *utils.FileWithByteCount, obj
 	if table.PartitionKeyDef != "" {
 		metadataFile.MustPrintf("PARTITION BY %s ", table.PartitionKeyDef)
 	}
-	if len(table.Inherits) != 0 && table.AttachPartitionInfo == (AttachPartitionInfo{}) {
+	if len(table.Inherits) != 0 {
 		dependencyList := strings.Join(table.Inherits, ", ")
 		metadataFile.MustPrintf("INHERITS (%s) ", dependencyList)
 	}
@@ -298,7 +318,11 @@ func PrintPostCreateTableStatements(metadataFile *utils.FileWithByteCount, objTo
 
 	if connectionPool.Version.AtLeast("7") {
 		attachInfo := table.AttachPartitionInfo
-		if (attachInfo != AttachPartitionInfo{}) {
+		// Skip ATTACH PARTITION for:
+		// 1. SeaboxSQL/PostgreSQL 11+ PARTITION OF tables - they're already attached via PARTITION OF clause
+		// 2. When AttachPartitionInfo is empty
+		// Only generate ATTACH PARTITION for GPDB-style inheritance-based partitions.
+		if (attachInfo != AttachPartitionInfo{}) && os.Getenv("SDB_COMPAT_MODE") != "seaboxsql" {
 			statements = append(statements,
 				fmt.Sprintf("ALTER TABLE ONLY %s ATTACH PARTITION %s %s;", table.Inherits[0], attachInfo.Relname, attachInfo.Expr))
 		}

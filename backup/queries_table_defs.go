@@ -756,7 +756,8 @@ func GetTableInheritance(connectionPool *dbconn.DBConn, tables []Relation) map[u
 // Used to contruct root tables for GPDB 7+, because the root partition must be
 // constructed by itself first.
 func GetPartitionKeyDefs(connectionPool *dbconn.DBConn) map[uint32]string {
-	if connectionPool.Version.Before("7") {
+	// SeaboxSQL uses PostgreSQL-style partitioning which also needs partition key info
+	if connectionPool.Version.Before("7") && os.Getenv("SDB_COMPAT_MODE") != "seaboxsql" {
 		return make(map[uint32]string, 0)
 	}
 	query := `
@@ -787,7 +788,8 @@ type AttachPartitionInfo struct {
 }
 
 func GetAttachPartitionInfo(connectionPool *dbconn.DBConn) map[uint32]AttachPartitionInfo {
-	if connectionPool.Version.Before("7") {
+	// SeaboxSQL uses PostgreSQL-style partitioning which also needs attach partition info
+	if connectionPool.Version.Before("7") && os.Getenv("SDB_COMPAT_MODE") != "seaboxsql" {
 		return make(map[uint32]AttachPartitionInfo, 0)
 	}
 

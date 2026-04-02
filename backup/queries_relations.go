@@ -109,8 +109,9 @@ func getUserTableRelations(connectionPool *dbconn.DBConn) []options.Relation {
 	}
 
 	// In GPDB 7+, root partitions are marked as relkind 'p'.
+	// SeaboxSQL (PostgreSQL-based) also uses 'p' for partitioned parent tables
 	relkindFilter := `'r'`
-	if connectionPool.Version.AtLeast("7") {
+	if connectionPool.Version.AtLeast("7") || os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
 		relkindFilter = `'r', 'p'`
 	}
 
@@ -137,8 +138,9 @@ func getUserTableRelations(connectionPool *dbconn.DBConn) []options.Relation {
 
 func getUserTableRelationsWithIncludeFiltering(connectionPool *dbconn.DBConn, includeRelationFqns []options.Relation) []options.Relation {
 	// In GPDB 7+, root partitions are marked as relkind 'p'.
+	// SeaboxSQL (PostgreSQL-based) also uses 'p' for partitioned parent tables
 	relkindFilter := `'r'`
-	if connectionPool.Version.AtLeast("7") {
+	if connectionPool.Version.AtLeast("7") || os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
 		relkindFilter = `'r', 'p'`
 	}
 
@@ -491,7 +493,10 @@ func LockTables(connectionPool *dbconn.DBConn, tables []Relation) {
 	lastBatchSize := len(tables) % batchSize
 	tableBatches := GenerateTableBatches(tables, batchSize)
 	currentBatchSize := batchSize
-	if connectionPool.Version.AtLeast("7") {
+	// In SeaboxSQL compatibility mode, use standard PostgreSQL syntax without COORDINATOR/MASTER ONLY
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		lockMode = `IN ACCESS SHARE MODE`
+	} else if connectionPool.Version.AtLeast("7") {
 		lockMode = `IN ACCESS SHARE MODE COORDINATOR ONLY`
 	} else if connectionPool.Version.AtLeast("6.21.0") {
 		lockMode = `IN ACCESS SHARE MODE MASTER ONLY`

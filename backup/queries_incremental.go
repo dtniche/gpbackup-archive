@@ -2,6 +2,7 @@ package backup
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
@@ -9,6 +10,12 @@ import (
 )
 
 func GetAOIncrementalMetadata(connectionPool *dbconn.DBConn) map[string]toc.AOEntry {
+	// SeaboxSQL doesn't have AO tables, return empty map
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		gplog.Verbose("Skipping AO incremental metadata in SeaboxSQL mode")
+		return make(map[string]toc.AOEntry)
+	}
+
 	gplog.Verbose("Querying table row mod counts")
 	var modCounts = getAllModCounts(connectionPool)
 	gplog.Verbose("Querying last DDL modification timestamp for tables")

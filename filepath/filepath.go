@@ -141,6 +141,22 @@ func (backupFPInfo *FilePathInfo) GetTableBackupFilePathForCopyCommand(tableOid 
 			baseDir = path.Join(baseDir, fmt.Sprintf("%s<SEGID>", backupFPInfo.UserSpecifiedSegPrefix))
 		}
 	}
+
+	// SeaboxSQL with plugin but no user-specified backup dir
+	// Construct full path with coordinator directory
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && baseDir == "<SEG_DATA_DIR>" {
+		// Use coordinator directory (content -1) for single-node mode
+		coordinatorDir := backupFPInfo.SegDirMap[-1]
+		if coordinatorDir == "" {
+			coordinatorDir = backupFPInfo.GetDirForContent(-1)
+		}
+		// Replace <SEGID> with -1 for coordinator
+		backupFilePath = strings.Replace(backupFilePath, "<SEGID>", "-1", 1)
+		// Build full path: coordinatorDir/backups/YYYYMMDD/timestamp/filename
+		fullPath := path.Join(coordinatorDir, "backups", backupFPInfo.Timestamp[0:8], backupFPInfo.Timestamp, backupFilePath)
+		return fullPath
+	}
+
 	return path.Join(baseDir, "backups", backupFPInfo.Timestamp[0:8], backupFPInfo.Timestamp, backupFilePath)
 }
 

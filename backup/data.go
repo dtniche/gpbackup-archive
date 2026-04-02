@@ -82,6 +82,10 @@ func CopyTableOut(connectionPool *dbconn.DBConn, table Table, destinationToWrite
 		customPipeThroughCommand = utils.DefaultPipeThroughProgram
 	} else if MustGetFlagString(options.PLUGIN_CONFIG) != "" {
 		sendToDestinationCommand = fmt.Sprintf("| %s backup_data %s", pluginConfig.ExecutablePath, pluginConfig.ConfigPath)
+		// In SeaboxSQL mode with plugin, don't use compression - use cat to pipe raw data
+		if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+			customPipeThroughCommand = utils.DefaultPipeThroughProgram
+		}
 	}
 
 	copyCommand := fmt.Sprintf("PROGRAM '%s%s %s %s'", checkPipeExistsCommand, customPipeThroughCommand, sendToDestinationCommand, destinationToWrite)
@@ -103,15 +107,18 @@ func CopyTableOut(connectionPool *dbconn.DBConn, table Table, destinationToWrite
 	// - No compression (files are plain CSV, not gzipped)
 	// - In SeaboxSQL mode, path already has -1 for coordinator (via GetTableBackupFilePathForCopyCommand)
 	var query string
-	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
-		// destinationToWrite already has -1 in path (coordinator), no placeholder replacement needed
-		// Just ensure parent directory exists for COPY TO command
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && MustGetFlagString(options.PLUGIN_CONFIG) == "" {
+		// SeaboxSQL without plugin: use COPY TO file directly
+		// Ensure parent directory exists for COPY TO command
 		dir := path.Dir(destinationToWrite)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return 0, fmt.Errorf("failed to create directory %s: %w", dir, err)
 		}
 		// Use COPY TO without PROGRAM - PostgreSQL can write directly to file
 		query = fmt.Sprintf("COPY %s%s TO '%s' WITH CSV DELIMITER '%s';", table.FQN(), columnNames, destinationToWrite, tableDelim)
+	} else if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && MustGetFlagString(options.PLUGIN_CONFIG) != "" {
+		// SeaboxSQL with plugin: use COPY TO PROGRAM (pipes to plugin) without ON SEGMENT
+		query = fmt.Sprintf("COPY %s%s TO %s WITH CSV DELIMITER '%s';", table.FQN(), columnNames, copyCommand, tableDelim)
 	} else {
 		query = fmt.Sprintf("COPY %s%s TO %s WITH CSV DELIMITER '%s' ON SEGMENT IGNORE EXTERNAL PARTITIONS;", table.FQN(), columnNames, copyCommand, tableDelim)
 	}
@@ -391,7 +398,10 @@ func GetBackupDataSet(tables []Table) ([]Table, int64) {
 // the lock, the call will fail instead of block. Return the failure for handling.
 func LockTableNoWait(dataTable Table, connNum int) error {
 	var lockMode string
-	if connectionPool.Version.AtLeast("7") {
+	// In SeaboxSQL compatibility mode, use standard PostgreSQL syntax without COORDINATOR/MASTER ONLY
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+		lockMode = `IN ACCESS SHARE MODE NOWAIT`
+	} else if connectionPool.Version.AtLeast("7") {
 		lockMode = `IN ACCESS SHARE MODE NOWAIT COORDINATOR ONLY`
 	} else if connectionPool.Version.AtLeast("6.21.0") {
 		lockMode = `IN ACCESS SHARE MODE NOWAIT MASTER ONLY`

@@ -41,6 +41,10 @@ func CopyTableIn(connectionPool *dbconn.DBConn, tableName string, tableAttribute
 		customPipeThroughCommand = utils.DefaultPipeThroughProgram
 	} else if MustGetFlagString(options.PLUGIN_CONFIG) != "" {
 		readFromDestinationCommand = fmt.Sprintf("%s restore_data %s", pluginConfig.ExecutablePath, pluginConfig.ConfigPath)
+		// In SDB_COMPAT_MODE with plugin, we don't use compression
+		if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+			customPipeThroughCommand = utils.DefaultPipeThroughProgram
+		}
 	}
 
 	if customPipeThroughCommand == utils.DefaultPipeThroughProgram {
@@ -51,9 +55,15 @@ func CopyTableIn(connectionPool *dbconn.DBConn, tableName string, tableAttribute
 
 	var query string
 	// SeaboxSQL compatibility: Use simple COPY FROM 'filepath' without ON SEGMENT or PROGRAM
-	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" {
+	// But if using plugin, we still need to use PROGRAM to pipe data through plugin's restore_data
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && MustGetFlagString(options.PLUGIN_CONFIG) == "" {
+		// No plugin - use direct COPY FROM file
 		query = fmt.Sprintf("COPY %s%s FROM '%s' WITH CSV DELIMITER '%s';", tableName, tableAttributes, destinationToRead, tableDelim)
+	} else if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && MustGetFlagString(options.PLUGIN_CONFIG) != "" {
+		// SDB_COMPAT_MODE with plugin - use PROGRAM to pipe through plugin without ON SEGMENT
+		query = fmt.Sprintf("COPY %s%s FROM %s WITH CSV DELIMITER '%s';", tableName, tableAttributes, copyCommand, tableDelim)
 	} else {
+		// GPDB mode - use ON SEGMENT
 		query = fmt.Sprintf("COPY %s%s FROM %s WITH CSV DELIMITER '%s' ON SEGMENT;", tableName, tableAttributes, copyCommand, tableDelim)
 	}
 
