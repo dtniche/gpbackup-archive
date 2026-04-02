@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/greenplum-db/gp-common-go-libs/cluster"
+	"github.com/greenplum-db/gp-common-go-libs/dbconn"
 	"github.com/greenplum-db/gp-common-go-libs/gplog"
 	"github.com/greenplum-db/gp-common-go-libs/operating"
 	"github.com/greenplum-db/scbackup/filepath"
@@ -129,6 +130,14 @@ func DoSetup() {
 	}
 	InitializeConnectionPool(backupTimestamp, restoreStartTime, unquotedRestoreDatabase)
 
+	// In SeaboxSQL mode with --redirect-db, clean up extraneous schemas that
+	// shouldn't be in a restored database (e.g., sdaudit, sc_toolkit, stat_perf).
+	// These schemas exist in a fresh template0 database but are not part of the
+	// backup set, so they cause "Relation already exists" validation errors.
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && MustGetFlagString(options.REDIRECT_DB) != "" {
+		CleanupExtraneousSchemasInRestoreDatabase()
+	}
+
 	/*
 	 * We don't need to validate anything if we're creating the database; we
 	 * should not error out for validation reasons once the restore database exists.
@@ -209,6 +218,50 @@ func createDatabase(metadataFilename string) {
 		gplog.Info("Database creation completed with failures for: %s", dbName)
 	} else {
 		gplog.Info("Database creation complete for: %s", dbName)
+	}
+}
+
+/*
+ * CleanupExtraneousSchemasInRestoreDatabase drops schemas that exist in a fresh
+ * SeaboxSQL database (created from template0) but are not part of the backup set.
+ * These schemas (sdaudit, sc_toolkit, stat_perf, test_schema, etc.) cause
+ * "Relation already exists" validation errors during restore.
+ */
+func CleanupExtraneousSchemasInRestoreDatabase() {
+	// Schemas to clean up - these exist in fresh template0 databases but are
+	// not part of the backup set and should not be in a restored database
+	schemasToCleanup := []string{"sdaudit", "sc_toolkit", "stat_perf", "test_schema"}
+
+	for _, schema := range schemasToCleanup {
+		// Check if schema exists
+		checkQuery := fmt.Sprintf(`
+			SELECT EXISTS(
+				SELECT 1 FROM pg_namespace WHERE nspname = '%s'
+			)`, schema)
+		exists := dbconn.MustSelectString(connectionPool, checkQuery)
+		if exists != "true" {
+			continue
+		}
+		// Check if schema has any user objects (not system objects)
+		objCountQuery := fmt.Sprintf(`
+			SELECT COUNT(*) FROM pg_class c
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = '%s'
+			AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+			AND c.relkind IN ('r', 'v', 'm', 'S', 'f')`, schema)
+		objCount := dbconn.MustSelectString(connectionPool, objCountQuery)
+		// Only drop if no user objects (empty custom schema)
+		if objCount == "0" {
+			dropQuery := fmt.Sprintf("DROP SCHEMA %s;", utils.QuoteIdent(connectionPool, schema))
+			_, err := connectionPool.Exec(dropQuery, 0)
+			if err != nil {
+				gplog.Verbose("Could not drop schema %s: %v", schema, err)
+			} else {
+				gplog.Info("Dropped extraneous schema: %s", schema)
+			}
+		} else {
+			gplog.Verbose("Skipping schema %s - contains %s user objects", schema, objCount)
+		}
 	}
 }
 

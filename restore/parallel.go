@@ -6,6 +6,7 @@ package restore
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,8 +22,45 @@ var (
 	txMutex = &sync.Mutex{}
 )
 
+// systemSchemaObjects contains schemas and object types to skip in SeaboxSQL mode
+var systemSchemaObjects = map[string]bool{
+	"_seaboxts_catalog":   true,
+	"_seaboxts_internal":  true,
+	"sdaudit":             true,
+	"sc_toolkit":          true,
+	"stat_perf":           true,
+	"seaboxts_information": true,
+}
+
+func shouldSkipStatementInSeaboxSQL(statement toc.StatementWithType) bool {
+	if os.Getenv("SDB_COMPAT_MODE") != "seaboxsql" {
+		return false
+	}
+	// Check Schema field first
+	if systemSchemaObjects[statement.Schema] {
+		return true
+	}
+	// Also check the statement text for system schema references
+	stmtLower := strings.ToLower(statement.Statement)
+	for schema := range systemSchemaObjects {
+		if strings.Contains(stmtLower, schema+".") {
+			return true
+		}
+	}
+	return false
+}
+
 func executeStatementsForConn(statements chan toc.StatementWithType, fatalErr *error, numErrors *int32, progressBar utils.ProgressBar, whichConn int, executeInParallel bool) {
 	for statement := range statements {
+		// Skip statements for system schemas in SeaboxSQL mode
+		if shouldSkipStatementInSeaboxSQL(statement) {
+			gplog.Verbose("Skipping system schema object in SeaboxSQL mode: %s %s", statement.ObjectType, statement.Schema+"."+statement.Name)
+			if progressBar != nil {
+				progressBar.Increment()
+			}
+			continue
+		}
+
 		if wasTerminated || *fatalErr != nil {
 			if executeInParallel {
 				gplog.Error("Error detected on connection %d. Terminating transactions.", whichConn)
@@ -39,6 +77,18 @@ func executeStatementsForConn(statements chan toc.StatementWithType, fatalErr *e
 		_, err := connectionPool.Exec(statement.Statement, whichConn)
 		if err != nil {
 			gplog.Verbose("Error encountered when executing statement: %s Error was: %s", strings.TrimSpace(statement.Statement), err.Error())
+			// In SeaboxSQL mode, skip syntax errors for GPDB-specific objects (e.g., internal type functions)
+			if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && strings.Contains(err.Error(), "syntax error") && shouldSkipStatementInSeaboxSQL(statement) {
+				stmtPreview := statement.Statement
+				if len(stmtPreview) > 100 {
+					stmtPreview = stmtPreview[:100] + "..."
+				}
+				gplog.Verbose("Skipping GPDB-specific syntax in SeaboxSQL mode: %s", stmtPreview)
+				if progressBar != nil {
+					progressBar.Increment()
+				}
+				continue
+			}
 			if MustGetFlagBool(options.ON_ERROR_CONTINUE) {
 				if executeInParallel {
 					atomic.AddInt32(numErrors, 1)

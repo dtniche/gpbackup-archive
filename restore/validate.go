@@ -2,6 +2,7 @@ package restore
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -107,6 +108,36 @@ func ValidateRelationsInRestoreDatabase(connectionPool *dbconn.DBConn, relationL
 	if len(relationList) == 0 {
 		return
 	}
+
+	// In SeaboxSQL mode with --redirect-db, filter out relations from system schemas
+	// These schemas exist in fresh template0 databases but are not part of user backups
+	if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && MustGetFlagString(options.REDIRECT_DB) != "" {
+		filteredRelationList := make([]string, 0)
+		systemSchemas := map[string]bool{
+			"_seaboxts_catalog": true,
+			"_seaboxts_internal": true,
+			"sdaudit":            true,
+			"sc_toolkit":         true,
+			"stat_perf":          true,
+			"seaboxts_information": true,
+		}
+		for _, rel := range relationList {
+			parts := strings.Split(rel, ".")
+			if len(parts) >= 2 {
+				schema := strings.Trim(parts[0], `"`)
+				if systemSchemas[schema] {
+					gplog.Verbose("Skipping validation for system schema relation: %s", rel)
+					continue
+				}
+			}
+			filteredRelationList = append(filteredRelationList, rel)
+		}
+		relationList = filteredRelationList
+		if len(relationList) == 0 {
+			return
+		}
+	}
+
 	quotedTablesStr := utils.SliceToQuotedString(relationList)
 	query := fmt.Sprintf(`
 SELECT

@@ -375,7 +375,17 @@ func setGUCsForConnection(gucStatements []toc.StatementWithType, whichConn int) 
 
 func RestoreSchemas(schemaStatements []toc.StatementWithType, progressBar utils.ProgressBar) {
 	numErrors := 0
+	// In SeaboxSQL mode, skip GPDB-specific schemas that are not supported
+	gpdbSpecificSchemas := map[string]bool{
+		"pg_sepstore": true,
+	}
 	for _, schema := range schemaStatements {
+		// Skip GPDB-specific schemas in SeaboxSQL mode
+		if os.Getenv("SDB_COMPAT_MODE") == "seaboxsql" && gpdbSpecificSchemas[schema.Name] {
+			gplog.Verbose("Skipping GPDB-specific schema in SeaboxSQL mode: %s", schema.Name)
+			progressBar.Increment()
+			continue
+		}
 		_, err := connectionPool.Exec(schema.Statement, 0)
 		if err != nil {
 			if strings.Contains(err.Error(), "already exists") {
