@@ -2,6 +2,7 @@ package options
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 
@@ -273,7 +274,7 @@ func (o *Options) recurseTableDepend(conn *dbconn.DBConn, includeOids []string, 
 				dep.refobjid IN (%[1]s)
 				AND cls.relkind IN ('r', 'p', 'f')`
 
-	if conn.Version.Before("7") {
+	if conn.Version.Before("7") && os.Getenv("SDB_COMPAT_MODE") != "seaboxsql" {
 		if getLeafPartitions {
 			// Get external partitions and leaves in the include list
 			// Also get leaves of root partitions that currently have no leaves in the include list,
