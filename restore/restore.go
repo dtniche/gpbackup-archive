@@ -29,7 +29,11 @@ import (
 func DoInit(cmd *cobra.Command) {
 	CleanupGroup = &sync.WaitGroup{}
 	CleanupGroup.Add(1)
-	gplog.InitializeLogging("gprestore", "")
+	programName := cmd.Name()
+	if programName == "" {
+		programName = "gprestore"
+	}
+	gplog.InitializeLogging(programName, "")
 	SetCmdFlags(cmd.Flags())
 	utils.InitializeSignalHandler(DoCleanup, "restore process", &wasTerminated)
 }
